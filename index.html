@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拉密 Rummikub · 以色列麻将（人机对战）</title>
+<style>
+/* ============================================================
+   全局样式
+   ============================================================ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif;
+  background: linear-gradient(160deg, #eef4fb 0%, #e3ecf6 100%);
+  min-height: 100vh;
+  color: #2b3a4a;
+  display: flex; justify-content: center;
+  padding: 16px 10px 40px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app { width: 100%; max-width: 1080px; }
+
+header { text-align: center; margin-bottom: 12px; }
+header h1 { font-size: 26px; color: #1c4f8f; letter-spacing: 2px; }
+header .sub { margin-top: 5px; font-size: 13px; color: #64748b; }
+
+/* ============================================================
+   信息状态栏
+   ============================================================ */
+#statusBar {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  justify-content: center; margin-bottom: 10px;
+}
+.stat {
+  background: #fff; border-radius: 8px; padding: 8px 14px;
+  font-size: 13px; color: #5b6b7a;
+  box-shadow: 0 2px 6px rgba(28, 79, 143, .08);
+}
+.stat b { color: #1c5fa8; font-size: 14px; }
+.stat.turn-human { background: #e7f5ff; box-shadow: 0 0 0 2px #1c5fa8 inset; }
+.stat.turn-ai { background: #fff3bf; box-shadow: 0 0 0 2px #f08c00 inset; }
+
+/* 提示消息（info 蓝 / good 绿 / warn 橙 / error 红） */
+#msg {
+  min-height: 22px; font-size: 14px; text-align: center;
+  margin-bottom: 10px; line-height: 1.5;
+}
+#msg.info { color: #1c5fa8; }
+#msg.good { color: #2f9e44; }
+#msg.warn { color: #e8590c; }
+#msg.error { color: #e03131; }
+
+/* ============================================================
+   三大区域：AI 区 / 桌面公共牌区 / 玩家手牌区
+   ============================================================ */
+.zone {
+  background: #fff; border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(28, 79, 143, .10);
+  padding: 12px 14px; margin-bottom: 12px;
+}
+.zone-title { font-size: 13px; color: #7b8a97; margin-bottom: 10px; }
+#tableZone { min-height: 150px; }
+.hand { display: flex; flex-wrap: wrap; gap: 6px; min-height: 76px; align-items: flex-start; }
+
+/* ============================================================
+   牌面样式
+   ============================================================ */
+.card {
+  position: relative; width: 52px; height: 72px;
+  background: #fff; border: 1.5px solid #c3d0de; border-radius: 8px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .14);
+  cursor: pointer; user-select: none;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform .12s ease, box-shadow .12s;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.card:hover { box-shadow: 0 4px 10px rgba(0, 0, 0, .2); }
+.card .mid { font-size: 26px; font-weight: 800; }
+.card .corner { position: absolute; top: 3px; left: 6px; font-size: 13px; font-weight: 800; line-height: 1; }
+.card .corner.br { top: auto; left: auto; bottom: 3px; right: 6px; transform: rotate(180deg); }
+
+/* 选中：金色描边 + 上浮 */
+.card.selected { outline: 3px solid #ffd43b; transform: translateY(-12px); z-index: 5; }
+
+/* 4 种颜色 */
+.c-red    { color: #e03131; }
+.c-blue   { color: #1c7ed6; }
+.c-black  { color: #343a40; }
+.c-orange { color: #f08c00; }
+
+/* 鬼牌：紫色特殊样式 */
+.card.joker-card { background: linear-gradient(150deg, #f3e8ff, #e9d5ff); border-color: #9c36b5; }
+.card.joker-card .mid, .card.joker-card .corner { color: #9c36b5; }
+
+/* 牌背（AI 手牌） */
+.card.back { background: linear-gradient(135deg, #2c3e50, #4a69bd); border-color: #2c3e50; cursor: default; }
+.card.back::after { content: '🎴'; font-size: 22px; opacity: .75; }
+.card.back:hover { box-shadow: 0 2px 5px rgba(0, 0, 0, .14); }
+
+/* ============================================================
+   桌面牌组
+   ============================================================ */
+/* 桌面牌组容器：流式排列——一行放得下时两组并排，放不下自动换行 */
+#table {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  align-items: flex-start;
+}
+.meld {
+  display: flex; align-items: center; gap: 5px;
+  background: #f1f6fb; border: 1.5px solid #d3e0ee; border-radius: 10px;
+  padding: 8px 10px; flex-wrap: wrap;
+}
+/* 不合法的牌组：红色虚线框提示 */
+.meld.invalid { border: 1.5px dashed #e03131; background: #fff1f1; }
+.meld-tag { font-size: 11px; color: #7b8a97; margin-right: 4px; white-space: nowrap; }
+.meld.invalid .meld-tag { color: #e03131; font-weight: 700; }
+.meld-btn {
+  font-size: 12px; padding: 5px 10px; border: none; border-radius: 6px;
+  background: #1c5fa8; color: #fff; cursor: pointer; margin-left: 6px;
+}
+.meld-btn:hover { background: #15508f; }
+.empty-tip { color: #a5b2bd; font-size: 13px; text-align: center; padding: 24px 0; }
+
+/* ============================================================
+   操作按钮区
+   ============================================================ */
+#actionBar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 10px; }
+.btn {
+  padding: 10px 18px; font-size: 14px; font-weight: 700;
+  border: none; border-radius: 9px; cursor: pointer;
+  color: #fff; background: #5b6b7a;
+  transition: background .15s, transform .1s;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: #1c5fa8; }
+.btn.danger { background: #e8590c; }
+.tip { text-align: center; font-size: 12px; color: #9fb0bd; line-height: 1.7; margin-top: 2px; }
+
+/* ============================================================
+   胜利浮层
+   ============================================================ */
+#overlay {
+  position: fixed; inset: 0; background: rgba(20, 40, 60, .55);
+  display: flex; align-items: center; justify-content: center; z-index: 50;
+}
+#overlay.hidden { display: none; }
+.overlay-card {
+  background: #fff; border-radius: 14px; padding: 34px 46px;
+  text-align: center; box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+.overlay-card .trophy { font-size: 56px; }
+.overlay-card h2 { color: #1c4f8f; margin: 10px 0 6px; font-size: 26px; }
+.overlay-card p { color: #5b6b7a; font-size: 14px; margin-bottom: 18px; }
+#againBtn {
+  padding: 11px 26px; font-size: 15px; font-weight: 700;
+  color: #fff; background: #1c5fa8; border: none; border-radius: 8px; cursor: pointer;
+}
+#againBtn:hover { background: #15508f; }
+
+/* 窄屏适配 */
+@media (max-width: 720px) {
+  .card { width: 44px; height: 62px; }
+  .card .mid { font-size: 22px; }
+  .card .corner { font-size: 11px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🎲 拉密 Rummikub · 以色列麻将</h1>
+    <p class="sub">数字牌 1~13 × 4 色 × 2 副 + 2 张鬼牌 = 106 张 · 谁先出完手牌谁获胜</p>
+  </header>
+
+  <!-- 信息状态栏 -->
+  <div id="statusBar">
+    <div class="stat" id="turnStat">🎯 你的回合</div>
+    <div class="stat">选中 <b id="selStat">0</b> 张</div>
+    <div class="stat">牌堆 <b id="deckStat">78</b></div>
+    <div class="stat">你的手牌 <b id="myHandStat">14</b></div>
+    <div class="stat">AI 手牌 <b id="aiHandStat">14</b></div>
+    <div class="stat">你破冰 <b id="myIceStat">✗</b></div>
+    <div class="stat">AI 破冰 <b id="aiIceStat">✗</b></div>
+  </div>
+  <div id="msg"></div>
+
+  <!-- AI 区（只看牌背） -->
+  <div class="zone" id="aiZone">
+    <div class="zone-title">🤖 AI 电脑手牌（不可见，共 <b id="aiHandCount">14</b> 张）</div>
+    <div id="aiHand" class="hand"></div>
+  </div>
+
+  <!-- 桌面公共牌区 -->
+  <div class="zone" id="tableZone">
+    <div class="zone-title">🃏 桌面公共牌区（点击选牌，配合「⬇ 移入」按钮重组牌组）</div>
+    <div id="table"></div>
+  </div>
+
+  <!-- 玩家手牌区 -->
+  <div class="zone" id="myZone">
+    <div class="zone-title">🙂 你的手牌（单击选中 / 再单击取消 / 双击快速打出）</div>
+    <div id="myHand" class="hand"></div>
+  </div>
+
+  <!-- 操作按钮 -->
+  <div id="actionBar">
+    <button id="confirmBtn" class="btn primary">✅ 确认出牌</button>
+    <button id="drawBtn" class="btn">🎴 抽牌</button>
+    <button id="newMeldBtn" class="btn">⬇ 移入新牌组</button>
+    <button id="revertBtn" class="btn">↩️ 还原桌面</button>
+    <button id="swapJokerBtn" class="btn">🃏 替换鬼牌</button>
+    <button id="resetBtn" class="btn danger">🔄 重置游戏</button>
+  </div>
+  <div class="tip">
+    出牌流程：选中手牌 → 「⬇ 移入新牌组」打出 → 可选：继续选中桌面牌点牌组旁「⬇ 移入」重组 → 「✅ 确认出牌」。<br>
+    首次出牌需牌面总和 ≥ 30（破冰）；破冰前不能改动桌面已有牌组；无法出牌时可「🎴 抽牌」结束回合。
+  </div>
+
+  <!-- 胜利浮层 -->
+  <div id="overlay" class="hidden">
+    <div class="overlay-card">
+      <div class="trophy" id="winTrophy">🏆</div>
+      <h2 id="winTitle"></h2>
+      <p id="winInfo"></p>
+      <button id="againBtn">🔁 再来一局</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+ * 拉密 Rummikub（以色列麻将）· 单文件人机对战
+ * ------------------------------------------------------------
+ * 代码结构总览：
+ *   1. 常量与牌定义
+ *   2. 游戏状态变量与初始化（建牌 / 洗牌 / 发牌）
+ *   3. 牌组规则校验（★ 重点注释区：核心校验函数）
+ *   4. 玩家操作（选牌 / 移动 / 确认 / 抽牌 / 还原 / 换鬼）
+ *   5. AI 出牌逻辑（★ 重点注释区）
+ *   6. 界面渲染
+ *   7. 事件绑定与启动
+ * ============================================================ */
+
+/* ============================================================
+ * 1. 常量与牌定义
+ * ============================================================ */
+const COLORS = ['red', 'blue', 'black', 'orange'];          // 4 种颜色
+const COLOR_NAMES = { red: '红', blue: '蓝', black: '黑', orange: '橙' };
+const COLOR_ORDER = { red: 0, blue: 1, black: 2, orange: 3 }; // 排序用的颜色顺序
+const HAND_SIZE = 14;      // 每人开局手牌数
+const ICE_LIMIT = 30;      // 破冰：首次出牌总和 ≥ 30
+
+let nextId = 1;
+/** 生成一张牌：普通牌 {color, num}；鬼牌 {color:'joker', num:0} */
+function makeTile(color, num) { return { id: nextId++, color, num }; }
+function isJoker(c) { return c.color === 'joker'; }
+
+/* ============================================================
+ * 2. 游戏状态与初始化
+ * ============================================================ */
+let deck = [];             // 牌堆（剩余可抽的牌）
+let humanHand = [];        // 玩家手牌
+let aiHand = [];           // AI 手牌
+let table = [];            // 桌面牌组：[[牌,牌,牌], ...] 每个子数组是一个牌组
+let turn = 'human';        // 'human' | 'ai'
+let humanBrokenIce = false; // 玩家是否已破冰
+let aiBrokenIce = false;    // AI 是否已破冰
+let gameOver = false;
+let passes = 0;            // 连续跳过的回合数（牌堆空时用于结束对局）
+let selected = new Set();  // 当前选中的牌 id 集合
+let playedThisTurn = [];   // 本回合玩家从手牌打到桌面的牌 id（破冰计分 / 必须出牌校验）
+let snapshot = null;       // 回合开始时的桌面 + 手牌快照（用于还原）
+
+/** 创建完整牌库：1~13 × 4 色 × 2 副 + 2 张鬼牌 = 106 张 */
+function buildDeck() {
+  const d = [];
+  for (let n = 1; n <= 13; n++) {
+    for (const col of COLORS) {
+      d.push(makeTile(col, n));
+      d.push(makeTile(col, n));
+    }
+  }
+  d.push(makeTile('joker', 0));
+  d.push(makeTile('joker', 0));
+  return d;
+}
+
+/** Fisher-Yates 洗牌 */
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/** 手牌排序：按数字从小到大，同数字按颜色顺序，鬼牌排最后 */
+function sortHand(hand) {
+  hand.sort((a, b) => {
+    if (isJoker(a)) return 1;
+    if (isJoker(b)) return -1;
+    if (a.num !== b.num) return a.num - b.num;
+    return COLOR_ORDER[a.color] - COLOR_ORDER[b.color];
+  });
+}
+
+/** 开局：洗牌、发牌（人类先手）、清空桌面 */
+function deal() {
+  deck = shuffle(buildDeck());
+  humanHand = deck.splice(0, HAND_SIZE);
+  aiHand = deck.splice(0, HAND_SIZE);
+  table = [];
+  humanBrokenIce = false;
+  aiBrokenIce = false;
+  turn = 'human';
+  gameOver = false;
+  passes = 0;
+  selected.clear();
+  playedThisTurn = [];
+  sortHand(humanHand);
+  sortHand(aiHand);
+  saveSnapshot();
+}
+
+/* ============================================================
+ * 3. 牌组规则校验（★ 重点注释区）
+ * ------------------------------------------------------------
+ * 合法牌组只有两类：
+ *   ① 同数字组：数字相同、颜色互不相同，共 3~4 张
+ *      （例：红5 + 蓝5 + 黑5）
+ *   ② 同色顺子：颜色相同、数字连续，≥ 3 张
+ *      （例：蓝8 + 蓝9 + 蓝10）
+ * 鬼牌：可以替代任意一张牌；牌组中必须至少 2 张真实牌
+ *      （即鬼牌不能自己凑成一组，防止滥用）。
+ * ============================================================ */
+
+/**
+ * 分析一个牌组是否合法（核心校验函数）。
+ * 返回 { valid, type:'group'|'run', reps, reason }：
+ *   - valid=false 时 reason 为违规原因（用于提示）；
+ *   - reps 是每张鬼牌在该牌组中所代表的牌 {id, rep:{color,num}}，
+ *     用于破冰计分与「替换鬼牌」操作。
+ */
+function analyzeMeld(cards) {
+  const fail = reason => ({ valid: false, type: null, reps: [], reason });
+
+  if (cards.length < 3) return fail('牌组至少需要 3 张牌');
+  const reals = cards.filter(c => !isJoker(c));
+  const jokers = cards.filter(c => isJoker(c));
+  if (reals.length < 2) return fail('牌组至少需要 2 张真实牌（鬼牌过多）');
+
+  /* ---------- 尝试 ① 同数字组 ---------- */
+  const nums = new Set(reals.map(c => c.num));
+  const usedColors = new Set(reals.map(c => c.color));
+  if (nums.size === 1) {
+    if (usedColors.size !== reals.length) return fail('同数字组中出现了重复颜色');
+    if (cards.length > 4) return fail('同数字组最多 4 张');
+    const num = reals[0].num;
+    const freeColors = COLORS.filter(col => !usedColors.has(col));
+    const reps = jokers.map((j, i) => ({
+      id: j.id,
+      rep: { color: freeColors[i % freeColors.length], num },
+    }));
+    return { valid: true, type: 'group', reps, reason: '' };
+  }
+
+  /* ---------- 尝试 ② 同色顺子 ---------- */
+  if (usedColors.size === 1) {
+    const color = reals[0].color;
+    const sortedNums = reals.map(c => c.num).sort((a, b) => a - b);
+    for (let i = 1; i < sortedNums.length; i++) {
+      if (sortedNums[i] === sortedNums[i - 1]) return fail('顺子中数字重复');
+    }
+    const min = sortedNums[0];
+    const max = sortedNums[sortedNums.length - 1];
+    const gaps = (max - min + 1) - sortedNums.length;   // 中间缺几个数字
+    if (jokers.length < gaps) return fail('顺子缺少中间数字（鬼牌不够补）');
+    const extra = jokers.length - gaps;                 // 多余的鬼牌只能放到两端
+    const endSpace = (min - 1) + (13 - max);            // 两端可用的数字空间
+    if (extra > endSpace) return fail('顺子超出 1~13 的范围');
+
+    // 顺子成立：为每张鬼牌指定它代表的牌——先补中间空缺，多余放两端（先右后左）
+    const reps = [];
+    const set = new Set(sortedNums);
+    const seq = [];
+    let ji = 0;
+    for (let n = min; n <= max; n++) {
+      if (set.has(n)) seq.push(n);
+      else if (ji < jokers.length) {
+        seq.push(n);
+        reps.push({ id: jokers[ji++].id, rep: { color, num: n } });
+      }
+    }
+    while (ji < jokers.length) {
+      const right = seq[seq.length - 1] + 1;
+      if (right <= 13) { seq.push(right); reps.push({ id: jokers[ji++].id, rep: { color, num: right } }); continue; }
+      const left = seq[0] - 1;
+      if (left >= 1) { seq.unshift(left); reps.push({ id: jokers[ji++].id, rep: { color, num: left } }); continue; }
+      break;
+    }
+    return { valid: true, type: 'run', reps, reason: '' };
+  }
+
+  return fail('牌组既不构成同数字组，也不构成同色顺子');
+}
+
+/** 校验整个桌面：每个牌组都必须合法。返回 null 或 {meldIndex, reason} */
+function firstInvalidMeld() {
+  for (let i = 0; i < table.length; i++) {
+    const res = analyzeMeld(table[i]);
+    if (!res.valid) return { meldIndex: i, reason: res.reason };
+  }
+  return null;
+}
+
+/** 收集桌面上所有鬼牌所代表的牌：Map<jokerId, {color,num}> */
+function collectJokerReps() {
+  const map = new Map();
+  for (const meld of table) {
+    const res = analyzeMeld(meld);
+    if (res.valid) for (const r of res.reps) map.set(r.id, r.rep);
+  }
+  return map;
+}
+
+/** 在某牌组内查找一张牌 */
+function findInMeld(meld, id) { return meld.find(c => c.id === id) || null; }
+/** 在桌面上查找一张牌 */
+function findOnTable(id) {
+  for (const meld of table) {
+    const c = findInMeld(meld, id);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** 计算本回合玩家打出手牌的总值（破冰判定用）：鬼牌按其桌面代表牌计值 */
+function playedValue() {
+  const reps = collectJokerReps();
+  let sum = 0;
+  for (const id of playedThisTurn) {
+    const card = findOnTable(id);
+    if (!card) continue;
+    if (isJoker(card)) { const r = reps.get(id); if (r) sum += r.num; }
+    else sum += card.num;
+  }
+  return sum;
+}
+
+/** 牌组内部排序：顺子按数字（鬼牌按代表数字），同数字组按颜色 */
+function sortMeld(meld) {
+  const res = analyzeMeld(meld);
+  const repNum = {};
+  if (res.valid) for (const r of res.reps) repNum[r.id] = r.rep.num;
+  meld.sort((a, b) => {
+    const va = isJoker(a) ? (repNum[a.id] ?? 99) : a.num;
+    const vb = isJoker(b) ? (repNum[b.id] ?? 99) : b.num;
+    if (va !== vb) return va - vb;
+    if (isJoker(a)) return 1;
+    if (isJoker(b)) return -1;
+    return COLOR_ORDER[a.color] - COLOR_ORDER[b.color];
+  });
+}
+
+/* ============================================================
+ * 4. 玩家操作
+ * ============================================================ */
+
+/** 保存回合快照（用于「还原桌面」） */
+function saveSnapshot() {
+  snapshot = {
+    table: table.map(m => m.slice()),
+    humanHand: humanHand.slice(),
+    brokenIce: humanBrokenIce,
+  };
+}
+
+/** 还原桌面到回合开始时的状态 */
+function revertTurn() {
+  if (!snapshot || turn !== 'human' || gameOver) return;
+  table = snapshot.table.map(m => m.slice());
+  humanHand = snapshot.humanHand.slice();
+  humanBrokenIce = snapshot.brokenIce;
+  selected.clear();
+  playedThisTurn = [];
+  renderAll();
+  showMsg('已还原到回合开始时的状态', 'info');
+}
+
+function isHumanTurn() { return turn === 'human' && !gameOver; }
+
+/** 点击一张牌：切换选中状态 */
+function clickCard(card) {
+  if (!isHumanTurn()) return;
+  if (selected.has(card.id)) selected.delete(card.id);
+  else selected.add(card.id);
+  renderAll();
+}
+
+/** 双击手牌：快速打出到新牌组 */
+function doubleClickHand(card) {
+  if (!isHumanTurn()) return;
+  if (!humanHand.some(c => c.id === card.id)) return;
+  selected.clear();
+  selected.add(card.id);
+  moveSelectedTo(-1);
+}
+
+/**
+ * 把选中的牌移到指定牌组（meldIndex 为 -1 表示新建牌组）。
+ * 选中牌可以来自手牌（=打出）或桌面（=重组）。
+ */
+function moveSelectedTo(meldIndex) {
+  if (!isHumanTurn()) return;
+  if (selected.size === 0) { showMsg('请先点击选中要移动的牌', 'warn'); return; }
+
+  // 破冰前只能从手牌打出全新牌组，不能改动桌面已有牌组
+  if (!humanBrokenIce) {
+    const touchingTable = table.some(m => m.some(c => selected.has(c.id)));
+    if (touchingTable) { showMsg('破冰前不能改动桌面牌组：只能从手牌打出全新牌组', 'warn'); return; }
+    if (meldIndex !== -1) { showMsg('破冰前不能加入桌面已有牌组', 'warn'); return; }
+  }
+
+  // 收集所有被选中的牌（可能来自手牌或桌面）
+  const moved = [];
+  for (const c of humanHand) if (selected.has(c.id)) moved.push(c);
+  for (const meld of table) for (const c of meld) if (selected.has(c.id)) moved.push(c);
+  if (!moved.length) return;
+
+  // 记录本回合从手牌打出的牌（用于破冰计分与「必须出牌」校验）
+  for (const c of moved) {
+    if (humanHand.some(h => h.id === c.id) && !playedThisTurn.includes(c.id)) {
+      playedThisTurn.push(c.id);
+    }
+  }
+
+  const targetMeld = meldIndex === -1 ? null : table[meldIndex];
+
+  // 从手牌与桌面移除这些牌（桌面空牌组自动删除）
+  humanHand = humanHand.filter(c => !selected.has(c.id));
+  for (let i = table.length - 1; i >= 0; i--) {
+    table[i] = table[i].filter(c => !selected.has(c.id));
+    if (table[i].length === 0) table.splice(i, 1);
+  }
+
+  // 放入目标牌组；若目标牌组在移除过程中被清空删除，则改为新建牌组
+  if (targetMeld && table.includes(targetMeld)) {
+    targetMeld.push(...moved);
+    sortMeld(targetMeld);
+  } else {
+    table.push(moved);
+    sortMeld(table[table.length - 1]);
+  }
+
+  selected.clear();
+  renderAll();
+}
+
+function moveSelectedToNewMeld() { moveSelectedTo(-1); }
+
+/** 确认出牌：校验桌面合法性 → 校验本回合出牌 → 破冰判定 → 提交回合 */
+function confirmPlay() {
+  if (!isHumanTurn()) return;
+
+  // ① 桌面牌组必须全部合法，否则还原并提示违规原因
+  const bad = firstInvalidMeld();
+  if (bad) {
+    revertTurn();
+    showMsg(`❌ 出牌无效：第 ${bad.meldIndex + 1} 组「${bad.reason}」，桌面已还原`, 'error');
+    return;
+  }
+
+  // ② 本回合必须至少打出 1 张手牌
+  if (playedThisTurn.length === 0) {
+    showMsg('本回合还没有打出手牌：请出牌，或点「抽牌」结束回合', 'warn');
+    return;
+  }
+
+  // ③ 首次出牌必须满足破冰（总和 ≥ 30）
+  if (!humanBrokenIce) {
+    const sum = playedValue();
+    if (sum < ICE_LIMIT) {
+      revertTurn();
+      showMsg(`❌ 破冰失败：首次出牌总和需 ≥ ${ICE_LIMIT}（当前 ${sum}），桌面已还原`, 'error');
+      return;
+    }
+    humanBrokenIce = true;
+  }
+
+  // ④ 提交：清空本回合记录，轮到 AI
+  playedThisTurn = [];
+  passes = 0;
+  if (humanHand.length === 0) { endGame('human', '🎉', '你率先出完了所有手牌！'); return; }
+  endHumanTurn();
+}
+
+/** 抽牌结束回合（牌堆空则视为跳过） */
+function drawTile() {
+  if (!isHumanTurn()) return;
+  if (playedThisTurn.length > 0) {
+    showMsg('本回合已打出牌，不能抽牌：请先「确认出牌」或「还原桌面」', 'warn');
+    return;
+  }
+  if (deck.length === 0) {
+    passes++;
+    showMsg('牌堆已空，你跳过本回合', 'info');
+    if (passes >= 2) { endGameByHands(); return; }
+    endHumanTurn();
+    return;
+  }
+  humanHand.push(deck.pop());
+  sortHand(humanHand);
+  showMsg('你抽了 1 张牌，回合结束', 'info');
+  endHumanTurn();
+}
+
+/** 用真实牌替换桌面上选中的鬼牌（鬼牌回手） */
+function swapJoker() {
+  if (!isHumanTurn()) return;
+  if (!humanBrokenIce) { showMsg('破冰前不能操作桌面鬼牌', 'warn'); return; }
+  if (selected.size !== 1) { showMsg('请只选中一张桌面上的鬼牌', 'warn'); return; }
+  const id = [...selected][0];
+
+  // 定位鬼牌所在的牌组
+  let meld = null, jokerCard = null;
+  for (const m of table) {
+    const c = findInMeld(m, id);
+    if (c && isJoker(c)) { meld = m; jokerCard = c; break; }
+  }
+  if (!jokerCard) { showMsg('选中的不是桌面上的鬼牌', 'warn'); return; }
+
+  // 牌组必须合法，才能确定鬼牌代表的牌
+  const res = analyzeMeld(meld);
+  if (!res.valid) { showMsg('鬼牌所在牌组不合法，无法确定它代表的牌', 'error'); return; }
+  const rep = res.reps.find(r => r.id === id);
+  if (!rep) return;
+
+  // 手牌中查找对应真实牌
+  const hi = humanHand.findIndex(c => c.color === rep.rep.color && c.num === rep.rep.num);
+  if (hi < 0) {
+    showMsg(`手牌中没有 ${COLOR_NAMES[rep.rep.color]}${rep.rep.num}，无法替换`, 'warn');
+    return;
+  }
+  const real = humanHand.splice(hi, 1)[0];
+  meld[meld.indexOf(jokerCard)] = real;   // 桌面：真实牌顶替鬼牌位置
+  humanHand.push(jokerCard);              // 鬼牌回到手牌
+  sortHand(humanHand);
+  sortMeld(meld);
+  selected.clear();
+  renderAll();
+  showMsg(`已用 ${COLOR_NAMES[rep.rep.color]}${rep.rep.num} 换回鬼牌到手牌`, 'good');
+}
+
+/** 玩家回合结束 → AI 回合 */
+function endHumanTurn() {
+  turn = 'ai';
+  selected.clear();
+  playedThisTurn = [];
+  renderAll();
+  setTimeout(aiTakeTurn, 900);
+}
+
+/** AI 回合结束 → 玩家回合（保存快照供还原） */
+function endAiTurn() {
+  turn = 'human';
+  saveSnapshot();
+  renderAll();
+}
+
+/** 对局结束 */
+function endGame(winner, emoji, info) {
+  gameOver = true;
+  turn = null;
+  winTrophy.textContent = emoji;
+  winTitle.textContent = winner === 'human' ? '🎉 你赢了！' : '🤖 AI 获胜…';
+  winInfo.textContent = `${info}（你剩 ${humanHand.length} 张，AI 剩 ${aiHand.length} 张）`;
+  overlay.classList.remove('hidden');
+  renderAll();
+}
+
+/** 牌堆空且连续两次跳过：比较手牌数量定胜负 */
+function endGameByHands() {
+  gameOver = true;
+  turn = null;
+  const info = `牌堆已空且双方都无法出牌：你剩 ${humanHand.length} 张，AI 剩 ${aiHand.length} 张`;
+  if (humanHand.length < aiHand.length) {
+    winTrophy.textContent = '🎉'; winTitle.textContent = '🎉 你赢了！（手牌更少）';
+  } else if (aiHand.length < humanHand.length) {
+    winTrophy.textContent = '🤖'; winTitle.textContent = '🤖 AI 获胜…（手牌更少）';
+  } else {
+    winTrophy.textContent = '🤝'; winTitle.textContent = '🤝 平局';
+  }
+  winInfo.textContent = info;
+  overlay.classList.remove('hidden');
+  renderAll();
+}
+
+/* ============================================================
+ * 5. AI 出牌逻辑（★ 重点注释区）
+ * ------------------------------------------------------------
+ * AI 只使用三样信息：自己的手牌、桌面牌组、牌堆数量。
+ * 看不到玩家手牌，不作弊。
+ * 策略（基础智能）：
+ *   ① 破冰前：只尝试凑全新牌组，总和 ≥ 30 才打出；
+ *   ② 破冰后：贪心出牌——先换鬼牌、再「挪用桌面牌（简单重组）」、
+ *      接顺子/补同数组、最后打全新牌组，直到打不出为止；
+ *   ③ 打不出（或未破冰）就抽 1 张牌；牌堆空则跳过回合。
+ * ============================================================ */
+
+/** AI 回合总入口 */
+function aiTakeTurn() {
+  if (gameOver || turn !== 'ai') return;
+
+  // 保存 AI 回合开始时的快照（保险措施：出牌后桌面必须合法，否则整体回滚）
+  const aiSnap = {
+    table: table.map(m => m.slice()),
+    hand: aiHand.slice(),
+    ice: aiBrokenIce,
+  };
+
+  let playedCount = aiTryPlay();
+
+  // 安全网：AI 出牌后桌面若存在不合法牌组，回滚本次出牌，改为抽牌
+  if (firstInvalidMeld()) {
+    table = aiSnap.table.map(m => m.slice());
+    aiHand = aiSnap.hand.slice();
+    aiBrokenIce = aiSnap.ice;
+    sortHand(aiHand);
+    playedCount = 0;
+  }
+
+  if (playedCount > 0) {
+    passes = 0;
+    showMsg(`AI 打出了 ${playedCount} 张牌`, 'info');
+    if (aiHand.length === 0) { endGame('ai', '🤖', 'AI 率先出完了所有手牌！'); return; }
+    endAiTurn();
+    return;
+  }
+
+  // 打不出：抽牌或跳过
+  if (deck.length > 0) {
+    aiHand.push(deck.pop());
+    sortHand(aiHand);
+    showMsg('AI 无法出牌，抽了 1 张牌', 'info');
+    endAiTurn();
+  } else {
+    passes++;
+    showMsg('牌堆已空，AI 跳过回合', 'info');
+    if (passes >= 2) { endGameByHands(); return; }
+    endAiTurn();
+  }
+}
+
+/** AI 尝试出牌，返回本回合打出的手牌数量（0 表示无法出牌） */
+function aiTryPlay() {
+  let played = 0;
+
+  // 破冰后才允许操作桌面：先用真实牌换回桌面鬼牌（换回的鬼牌还能继续用）
+  if (aiBrokenIce) {
+    played += aiSwapJokers();
+  }
+
+  // 反复寻找可出的牌，直到没有
+  for (let guard = 0; guard < 50; guard++) {
+    const moves = aiCollectMoves();
+    if (!moves.length) break;
+
+    if (!aiBrokenIce) {
+      // ---- 未破冰：贪心选价值最高的互不重叠组合，凑够 30 才出 ----
+      const chosen = [];
+      const used = new Set();
+      let sum = 0;
+      const sorted = moves.slice().sort((a, b) => b.value - a.value);
+      for (const mv of sorted) {
+        if (sum >= ICE_LIMIT) break;
+        if (mv.cards.some(c => used.has(c.id))) continue;
+        for (const c of mv.cards) used.add(c.id);
+        chosen.push(mv);
+        sum += mv.value;
+      }
+      if (sum < ICE_LIMIT) break;      // 凑不够 30：本轮无法破冰
+      aiBrokenIce = true;
+      for (const mv of chosen) played += aiApplyMove(mv);
+      showMsg('AI 完成破冰！', 'info');
+      continue;
+    }
+
+    // ---- 已破冰：能出就出（moves 已按优先级排序） ----
+    played += aiApplyMove(moves[0]);
+  }
+
+  return played;
+}
+
+/** 收集 AI 当前所有可行出牌方案（新牌组 / 接牌组 / 挪用桌面牌） */
+function aiCollectMoves() {
+  const moves = [];
+  for (const m of aiFindNewMelds()) {
+    moves.push({ type: 'newMeld', cards: m, value: aiComboValue(m), prio: 1 });
+  }
+  if (aiBrokenIce) {   // 破冰前不能动桌面
+    for (const m of aiFindExtensions()) moves.push(m);
+    for (const m of aiFindSteals()) moves.push(m);
+  }
+  // 优先价值高；同价值优先「挪用桌面牌」（prio 小）再「接牌组」再「新牌组」
+  moves.sort((a, b) => (b.value - a.value) || (a.prio - b.prio));
+  // 关键：只保留「执行后整个桌面依然全部合法」的方案，保证 AI 出的牌必然合法
+  return moves.filter(mv => aiValidateMove(mv));
+}
+
+/**
+ * 预校验 AI 出牌方案：在副本上模拟执行，检查执行后桌面每个牌组都合法。
+ * 只有预校验通过，aiApplyMove 才会真正执行该方案。
+ */
+function aiValidateMove(mv) {
+  const tableCopy = table.map(m => m.slice());
+  const handCopy = aiHand.slice();
+
+  if (mv.type === 'newMeld') {
+    // 模拟：从手牌移除这些牌，桌面新增一个牌组
+    for (const c of mv.cards) {
+      const i = handCopy.findIndex(t => t.id === c.id);
+      if (i < 0) return false;   // 手牌中找不到这张牌：方案已过期
+      handCopy.splice(i, 1);
+    }
+    tableCopy.push(mv.cards.slice());
+  } else if (mv.type === 'extend') {
+    // 模拟：手牌 1 张接到桌面已有牌组
+    if (!handCopy.some(t => t.id === mv.cards[0].id)) return false;
+    if (!tableCopy[mv.meldIndex]) return false;
+    tableCopy[mv.meldIndex].push(mv.cards[0]);
+  } else if (mv.type === 'steal') {
+    // 模拟：从桌面原牌组抽走 stolenTile，与手牌组成新牌组
+    const from = tableCopy[mv.fromMeldIndex];
+    if (!from || !from.some(t => t.id === mv.stolenTile.id)) return false;
+    tableCopy[mv.fromMeldIndex] = from.filter(t => t.id !== mv.stolenTile.id);
+    for (const c of mv.cards) {
+      if (c.id === mv.stolenTile.id) continue;
+      const i = handCopy.findIndex(t => t.id === c.id);
+      if (i < 0) return false;
+      handCopy.splice(i, 1);
+    }
+    tableCopy.push(mv.cards.slice());
+  }
+
+  // 模拟后的桌面：每个牌组都必须合法
+  for (const m of tableCopy) {
+    if (!analyzeMeld(m).valid) return false;
+  }
+  return true;
+}
+
+/** 计算一个候选牌组的价值（鬼牌按其代表牌计值） */
+function aiComboValue(cards) {
+  const res = analyzeMeld(cards);
+  if (!res.valid) return 0;
+  let sum = 0;
+  const repNum = {};
+  for (const r of res.reps) repNum[r.id] = r.rep.num;
+  for (const c of cards) {
+    if (isJoker(c)) sum += repNum[c.id] ?? 0;
+    else sum += c.num;
+  }
+  return sum;
+}
+
+/**
+ * 从 AI 手牌中寻找能组成合法牌组（新牌组）的方案。
+ *   - 同数字组：同数字不同颜色 ≥3 张（2 张真牌 + 1 鬼也可）；
+ *   - 同色顺子：连续 ≥3 张；段尾可用鬼牌延长；
+ *   - 两段只差 1 个数字时可用鬼牌连接合并。
+ */
+function aiFindNewMelds() {
+  const melds = [];
+  const reals = aiHand.filter(c => !isJoker(c));
+  const jokers = aiHand.filter(isJoker);
+  const jCount = jokers.length;
+
+  // ① 同数字组
+  for (let n = 1; n <= 13; n++) {
+    const byColor = new Map();
+    for (const c of reals) if (c.num === n && !byColor.has(c.color)) byColor.set(c.color, c);
+    const g = [...byColor.values()];
+    if (g.length >= 3) melds.push(g.slice(0, 4));
+    else if (g.length === 2 && jCount >= 1) melds.push([...g, jokers[0]]);
+  }
+
+  // ② 同色顺子
+  for (const col of COLORS) {
+    const byNum = new Map();   // 数字 → 牌（同数字只取 1 张，顺子不允许重复数字）
+    for (const c of reals) if (c.color === col && !byNum.has(c.num)) byNum.set(c.num, c);
+    const uniq = [...byNum.keys()].sort((a, b) => a - b);
+
+    // 拆成纯连续段
+    const segs = [];
+    let seg = [];
+    for (const n of uniq) {
+      if (seg.length && n !== seg[seg.length - 1] + 1) { segs.push(seg); seg = []; }
+      seg.push(n);
+    }
+    if (seg.length) segs.push(seg);
+
+    for (const s of segs) {
+      if (s.length >= 3) melds.push(s.map(n => byNum.get(n)));
+      // 段长 ≥2 时，段尾 + 1 张鬼牌延长也是合法顺子
+      if (jCount >= 1 && s.length >= 2 && s[s.length - 1] < 13) {
+        melds.push([...s.map(n => byNum.get(n)), jokers[0]]);
+      }
+    }
+    // 相邻两段之间只差 1 个数字：用鬼牌连接合并
+    if (jCount >= 1) {
+      for (let i = 0; i + 1 < segs.length; i++) {
+        const A = segs[i], B = segs[i + 1];
+        if (B[0] - A[A.length - 1] === 2) {
+          const combined = [...A.map(n => byNum.get(n)), jokers[0], ...B.map(n => byNum.get(n))];
+          if (combined.length >= 3) melds.push(combined);
+        }
+      }
+    }
+  }
+  return melds;
+}
+
+/** 寻找能接到桌面牌组上的手牌：顺子接两端、同数组补第 4 色 */
+function aiFindExtensions() {
+  const moves = [];
+  table.forEach((meld, mi) => {
+    const res = analyzeMeld(meld);
+    if (!res.valid) return;
+
+    if (res.type === 'group') {
+      if (meld.length >= 4) return;
+      const num = meld.find(c => !isJoker(c)).num;
+      const usedColors = new Set(meld.map(c => c.color));
+      for (const c of aiHand) {
+        if (!isJoker(c) && c.num === num && !usedColors.has(c.color)) {
+          moves.push({ type: 'extend', cards: [c], meldIndex: mi, value: c.num, prio: 2 });
+          break;
+        }
+      }
+    } else {
+      // 顺子：找出首尾数字，尝试接两端
+      const color = meld.find(c => !isJoker(c)).color;
+      const nums = meld.filter(c => !isJoker(c)).map(c => c.num);
+      const repNums = res.reps.map(r => r.rep.num);
+      const allNums = nums.concat(repNums).sort((a, b) => a - b);
+      const want = [];
+      if (allNums[0] > 1) want.push(allNums[0] - 1);
+      if (allNums[allNums.length - 1] < 13) want.push(allNums[allNums.length - 1] + 1);
+      for (const c of aiHand) {
+        if (!isJoker(c) && c.color === color && want.includes(c.num)) {
+          moves.push({ type: 'extend', cards: [c], meldIndex: mi, value: c.num, prio: 2 });
+          break;
+        }
+      }
+    }
+  });
+  return moves;
+}
+
+/** 简单重组：从桌面牌组挪用 1 张牌（剩余仍合法），与手牌组成新牌组 */
+function aiFindSteals() {
+  const moves = [];
+  table.forEach((meld, mi) => {
+    const res = analyzeMeld(meld);
+    if (!res.valid) return;
+
+    if (res.type === 'run' && meld.length >= 4) {
+      // 顺子 ≥4：拿走两端任意一端（剩余 ≥3 仍合法）
+      for (const stolen of [meld[0], meld[meld.length - 1]]) {
+        if (isJoker(stolen)) continue;
+        const combo = aiComboWith(stolen);
+        if (combo) {
+          moves.push({ type: 'steal', cards: combo, fromMeldIndex: mi, stolenTile: stolen, value: aiComboValue(combo), prio: 0 });
+          break;
+        }
+      }
+    } else if (res.type === 'group' && meld.length === 4) {
+      // 4 张同数组：拿走 1 张剩 3 张仍合法
+      for (const stolen of meld) {
+        if (isJoker(stolen)) continue;
+        const combo = aiComboWith(stolen);
+        if (combo) {
+          moves.push({ type: 'steal', cards: combo, fromMeldIndex: mi, stolenTile: stolen, value: aiComboValue(combo), prio: 0 });
+          break;
+        }
+      }
+    }
+  });
+  return moves;
+}
+
+/** 用 stolen 牌 + AI 手牌凑一个合法牌组（不挪用其他桌面牌），返回牌数组或 null */
+function aiComboWith(stolen) {
+  // 候选 1：同数字组（stolen 的其它颜色手牌 ≥2）
+  const sameNum = aiHand.filter(c => !isJoker(c) && c.num === stolen.num && c.color !== stolen.color);
+  if (sameNum.length >= 2) return [stolen, sameNum[0], sameNum[1]];
+
+  // 候选 2：同色顺子（stolen 左右邻位 / 隔位组合）
+  const colored = aiHand.filter(c => !isJoker(c) && c.color === stolen.color);
+  for (const [a, b] of [[-2, -1], [-1, 1], [1, 2]]) {
+    const na = stolen.num + a, nb = stolen.num + b;
+    if (na < 1 || nb > 13) continue;
+    const ta = colored.find(c => c.num === na);
+    const tb = colored.find(c => c.num === nb);
+    if (ta && tb) return [stolen, ta, tb];
+  }
+
+  // 候选 3：stolen + 1 张手牌 + 1 张鬼牌
+  const jk = aiHand.find(isJoker);
+  if (jk) {
+    const same = aiHand.find(c => !isJoker(c) && c.num === stolen.num && c.color !== stolen.color);
+    if (same) return [stolen, same, jk];
+    for (const off of [2, -2]) {
+      const n = stolen.num + off;
+      if (n < 1 || n > 13) continue;
+      const t = aiHand.find(c => !isJoker(c) && c.color === stolen.color && c.num === n);
+      if (t) return [stolen, t, jk];
+    }
+  }
+  return null;
+}
+
+/** 执行一个 AI 出牌方案，返回打出的手牌数量 */
+function aiApplyMove(mv) {
+  if (mv.type === 'newMeld') {
+    for (const c of mv.cards) aiHand = aiHand.filter(t => t.id !== c.id);
+    table.push(mv.cards.slice());
+    sortMeld(table[table.length - 1]);
+    return mv.cards.length;
+  }
+  if (mv.type === 'extend') {
+    const c = mv.cards[0];
+    aiHand = aiHand.filter(t => t.id !== c.id);
+    table[mv.meldIndex].push(c);
+    sortMeld(table[mv.meldIndex]);
+    return 1;
+  }
+  if (mv.type === 'steal') {
+    // 从原牌组移除被挪用的牌（剩余仍合法）
+    table[mv.fromMeldIndex] = table[mv.fromMeldIndex].filter(t => t.id !== mv.stolenTile.id);
+    if (table[mv.fromMeldIndex].length === 0) table.splice(mv.fromMeldIndex, 1);
+    // 移出手牌中的参与牌，组成新牌组
+    let played = 0;
+    for (const c of mv.cards) {
+      if (c.id !== mv.stolenTile.id) { aiHand = aiHand.filter(t => t.id !== c.id); played++; }
+    }
+    table.push(mv.cards.slice());
+    sortMeld(table[table.length - 1]);
+    return played;
+  }
+  return 0;
+}
+
+/** AI 用真实牌换回桌面鬼牌，返回换回的张数 */
+function aiSwapJokers() {
+  let swapped = 0;
+  for (const meld of table) {
+    const res = analyzeMeld(meld);
+    if (!res.valid) continue;
+    for (const r of res.reps) {
+      const hi = aiHand.findIndex(c => c.color === r.rep.color && c.num === r.rep.num);
+      if (hi >= 0) {
+        const real = aiHand.splice(hi, 1)[0];
+        const jokerCard = findInMeld(meld, r.id);
+        meld[meld.indexOf(jokerCard)] = real;
+        aiHand.push(jokerCard);
+        swapped++;
+        break;
+      }
+    }
+  }
+  if (swapped > 0) {
+    sortHand(aiHand);
+    for (const m of table) sortMeld(m);
+  }
+  return swapped;
+}
+
+/* ============================================================
+ * 6. 界面渲染
+ * ============================================================ */
+
+// DOM 引用
+const turnStat = document.getElementById('turnStat');
+const selStat = document.getElementById('selStat');
+const deckStat = document.getElementById('deckStat');
+const myHandStat = document.getElementById('myHandStat');
+const aiHandStat = document.getElementById('aiHandStat');
+const myIceStat = document.getElementById('myIceStat');
+const aiIceStat = document.getElementById('aiIceStat');
+const aiHandCount = document.getElementById('aiHandCount');
+const aiHandEl = document.getElementById('aiHand');
+const tableEl = document.getElementById('table');
+const myHandEl = document.getElementById('myHand');
+const msgEl = document.getElementById('msg');
+const drawBtn = document.getElementById('drawBtn');
+const overlay = document.getElementById('overlay');
+const winTrophy = document.getElementById('winTrophy');
+const winTitle = document.getElementById('winTitle');
+const winInfo = document.getElementById('winInfo');
+
+/** 创建一张牌的 DOM 元素 */
+function makeCardEl(card, isBack = false) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  if (isBack) { el.classList.add('back'); return el; }
+
+  el.classList.add('c-' + card.color);
+  if (isJoker(card)) {
+    el.classList.add('joker-card');
+    el.innerHTML = '<span class="corner">★</span><span class="mid">鬼</span><span class="corner br">★</span>';
+  } else {
+    el.innerHTML = `<span class="corner">${card.num}</span><span class="mid">${card.num}</span><span class="corner br">${card.num}</span>`;
+  }
+  el.dataset.id = card.id;
+  el.title = isJoker(card) ? '鬼牌（可替代任意牌）' : `${COLOR_NAMES[card.color]}${card.num}`;
+  el.addEventListener('click', () => clickCard(card));
+  el.addEventListener('dblclick', () => doubleClickHand(card));
+  if (selected.has(card.id)) el.classList.add('selected');
+  return el;
+}
+
+/** 刷新状态栏 */
+function renderStatus() {
+  turnStat.textContent = gameOver ? '🏁 对局结束' : (turn === 'human' ? '🎯 你的回合' : '🤖 AI 思考中…');
+  turnStat.className = 'stat' + (gameOver ? '' : (turn === 'human' ? ' turn-human' : ' turn-ai'));
+  selStat.textContent = selected.size;
+  deckStat.textContent = deck.length;
+  myHandStat.textContent = humanHand.length;
+  aiHandStat.textContent = aiHand.length;
+  myIceStat.textContent = humanBrokenIce ? '✓' : '✗';
+  aiIceStat.textContent = aiBrokenIce ? '✓' : '✗';
+  drawBtn.textContent = deck.length === 0 ? '⏭ 跳过（牌堆空）' : '🎴 抽牌';
+}
+
+/** 刷新 AI 区（牌背） */
+function renderAIHand() {
+  aiHandEl.innerHTML = '';
+  aiHandCount.textContent = aiHand.length;
+  for (let i = 0; i < aiHand.length; i++) aiHandEl.appendChild(makeCardEl(null, true));
+}
+
+/** 刷新桌面公共牌区 */
+function renderTable() {
+  tableEl.innerHTML = '';
+  if (!table.length) {
+    tableEl.innerHTML = '<div class="empty-tip">桌面暂无牌组</div>';
+    return;
+  }
+  table.forEach((meld, mi) => {
+    const row = document.createElement('div');
+    const res = analyzeMeld(meld);
+    row.className = 'meld' + (res.valid ? '' : ' invalid');
+
+    const tag = document.createElement('span');
+    tag.className = 'meld-tag';
+    tag.textContent = res.valid ? `${res.type === 'run' ? '顺子' : '同数'}·${meld.length}张` : '✕ 不合法';
+    row.appendChild(tag);
+
+    for (const c of meld) row.appendChild(makeCardEl(c));
+
+    // 有选中牌时显示「移入」按钮（可把选中牌移进本组）
+    if (isHumanTurn() && selected.size > 0) {
+      const btn = document.createElement('button');
+      btn.className = 'meld-btn';
+      btn.textContent = '⬇ 移入';
+      btn.addEventListener('click', () => moveSelectedTo(mi));
+      row.appendChild(btn);
+    }
+    tableEl.appendChild(row);
+  });
+}
+
+/** 刷新玩家手牌区 */
+function renderHumanHand() {
+  myHandEl.innerHTML = '';
+  for (const c of humanHand) myHandEl.appendChild(makeCardEl(c));
+}
+
+/** 全量刷新 */
+function renderAll() {
+  renderStatus();
+  renderAIHand();
+  renderTable();
+  renderHumanHand();
+}
+
+/** 显示提示消息，4.5 秒后自动消失 */
+let msgTimer = null;
+function showMsg(text, type = 'info') {
+  msgEl.textContent = text;
+  msgEl.className = type;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { msgEl.textContent = ''; }, 4500);
+}
+
+/* ============================================================
+ * 7. 事件绑定与启动
+ * ============================================================ */
+
+function resetGame() {
+  deal();
+  overlay.classList.add('hidden');
+  showMsg('新对局开始！轮到你出牌（首次出牌总和需 ≥30 破冰）', 'info');
+  renderAll();
+}
+
+function bindEvents() {
+  document.getElementById('confirmBtn').addEventListener('click', confirmPlay);
+  drawBtn.addEventListener('click', drawTile);
+  document.getElementById('newMeldBtn').addEventListener('click', moveSelectedToNewMeld);
+  document.getElementById('revertBtn').addEventListener('click', revertTurn);
+  document.getElementById('swapJokerBtn').addEventListener('click', swapJoker);
+  document.getElementById('resetBtn').addEventListener('click', resetGame);
+  document.getElementById('againBtn').addEventListener('click', resetGame);
+}
+
+bindEvents();
+resetGame();
+</script>
+</body>
+</html>
